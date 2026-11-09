@@ -1,61 +1,55 @@
-# Cloud IDPS – Detection, Prevention & Dashboard (Duval: Members 3 + 5)
+# Cloud IDPS
 
-## The chain, and where each folder sits
+Cloud IDPS is a student project to build a Django-based cloud intrusion detection
+and prevention system. The planned system combines intrusion monitoring,
+Diffie-Hellman key exchange for secure communication, prevention workflows, and
+a dashboard.
 
-```
-Request arrives
-  -> prevention/middleware.py   Blocked IP?  -> 403, stop here            (YOU, Member 5)
-  -> Django view runs (login etc.)                                         (Member 2)
-  -> demo/middleware.py         Save an Event, then call evaluate_ip(ip)   (Member 2's job; stand-in here)
-  -> detection/rules.py         3 rules check recent Events for that IP    (YOU, Member 3)
-  -> detection/engine.py        Rule fired -> create Alert -> alert_raised signal (YOU, Member 3)
-  -> prevention/services.py     Signal received -> BlockedIP for N minutes (YOU, Member 5)
-  -> dashboard/                 Admin sees events, alerts, blocks; can unblock (YOU, Member 5)
-```
+> **Project status:** infrastructure and integration guidance are being prepared.
+> The Django application and team-owned feature modules have not yet been added.
+> Names, interfaces, settings, and deployment values that require team decisions
+> are explicitly marked as pending confirmation.
 
-## Folders
-| Folder | Owner | What it does |
-|---|---|---|
-| `events/` | Member 2 (draft) | Event table: IP, path, method, status, type |
-| `detection/` | **you** | `rules.py` (3 rules), `engine.py` (alerts + dedup), `models.py` (Alert) |
-| `prevention/` | **you** | `BlockedIP` table, blocking middleware, block/unblock, auto-expiry |
-| `dashboard/` | **you** | `/idps/` page: stats, blocked IPs, alerts, events, unblock/block buttons |
-| `demo/` | stand-in | Fake login + event logger so you can test now. Delete when Member 2's is ready |
-| `simulate_attacks.py` | **you** (testing) | Sends probe / brute force / flood attacks |
+## Repository layout
 
-## Run locally
-```bash
-pip install "django>=5,<6" requests
-python manage.py migrate
-python manage.py createsuperuser
-# Windows PowerShell:  $env:IDPS_TRUST_XFF="1"; python manage.py runserver
-IDPS_TRUST_XFF=1 python manage.py runserver
-```
-Second terminal:
-```bash
-python simulate_attacks.py http://localhost:8000 probe      --as 10.0.0.66
-python simulate_attacks.py http://localhost:8000 bruteforce --as 10.0.0.77
-python simulate_attacks.py http://localhost:8000 flood      --as 10.0.0.88
-```
-Dashboard: log in at http://localhost:8000/site-admin/ then open http://localhost:8000/idps/
-
-Why `--as`? Locally, the attacker and you are both 127.0.0.1 (allowlisted, never blocked).
-`--as` fakes a different IP via the X-Forwarded-For header. On EC2 the attacker has a real IP, so drop `--as`.
-
-## Tests
-```bash
-python manage.py test        # 20 tests: rules, dedup, blocking, expiry, unblock, dashboard, end-to-end
+```text
+.
+├── .github/                 # Contribution and pull request guidance
+├── docs/                     # Architecture, security, integration, deployment
+├── infrastructure/
+│   ├── aws/                  # AWS setup and operations guidance
+│   ├── deployment/           # Ubuntu and application deployment templates
+│   └── nginx/                # Example reverse-proxy configuration
+├── scripts/                  # Repository-level helper documentation
+└── README.md
 ```
 
-## Merging into the team project
-1. Copy `detection/`, `prevention/`, `dashboard/` (and `events/` unless Member 2 has their own).
-2. Add them to INSTALLED_APPS. Put `prevention.middleware.BlockIPMiddleware` FIRST in MIDDLEWARE.
-3. Copy the `IDPS_DETECTION` and `IDPS_PREVENTION` dicts into settings.
-4. Add `path("idps/", include("dashboard.urls"))` to urls.py.
-5. Member 2's logger must call `evaluate_ip(ip)` after saving each Event (see `demo/middleware.py`).
-6. Do NOT serve Django admin at `/admin/`: that path is a trap for the probing rule.
+## Getting started
 
-## On EC2 (with Member 1)
-- `IDPS_TRUST_XFF=1` and in Nginx: `proxy_set_header X-Forwarded-For $remote_addr;`
-  (`$remote_addr`, not `$proxy_add_x_forwarded_for`, otherwise attackers can fake their IP and dodge blocks).
-- Add your own public IP to `ALLOWLIST` so you can't lock yourself out.
+1. Read [the architecture overview](docs/architecture.md) and
+   [team integration guide](docs/team-integration.md).
+2. Coordinate the Django package name, supported Python version, requirements
+   file, database, and application entry points with the backend developer.
+3. Use a feature branch and submit a pull request; see
+   [the contribution guide](.github/CONTRIBUTING.md).
+4. Follow [the deployment guide](docs/deployment.md) only after the application
+   and its deployment settings have been confirmed.
+
+The infrastructure scripts are templates. Review their prerequisites and
+configuration before running them on an Ubuntu EC2 host. They are not intended
+to run in Codespaces, and they do not create AWS resources.
+
+## Security
+
+Never commit credentials, private keys, `.env` files, or Django
+`SECRET_KEY` values. Use an instance role for AWS access, restrict SSH to an
+approved source address, and put the application behind HTTPS before exposing it
+to users. See [the security guide](docs/security.md) and
+[AWS IAM guidance](infrastructure/aws/iam.md).
+
+## AWS cost and account safety
+
+This repository does not create AWS resources. EC2 instances, public IPv4
+addresses, EBS volumes, data transfer, CloudWatch ingestion/retention, and
+optional NAT gateways can incur charges. Set an AWS Budget alert and review
+current regional pricing before provisioning anything.
