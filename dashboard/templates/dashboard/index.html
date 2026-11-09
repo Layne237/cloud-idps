@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="10">
+<title>IDPS Dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--mute:#667085;--line:#e4e7ec;--high:#b42318;--med:#b54708;--low:#175cd3;--ok:#067647}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:#101828;color:#fff}
+header small{color:#98a2b3}main{padding:20px 24px;max-width:1200px;margin:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:20px}
+.stat,.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+.stat b{display:block;font-size:26px}.stat span{color:var(--mute)}
+.card{margin-bottom:20px;overflow-x:auto}h2{font-size:15px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:12px;text-transform:uppercase}
+.sev{font-weight:700;font-size:12px;text-transform:uppercase}.high{color:var(--high)}.medium{color:var(--med)}.low{color:var(--low)}
+.mono{font-family:ui-monospace,monospace}.mute{color:var(--mute)}
+button{cursor:pointer;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+button.danger{border-color:var(--high);color:var(--high)}
+form.inline{display:inline}input{padding:4px 8px;border:1px solid var(--line);border-radius:6px}
+.msg{padding:10px 14px;border-radius:6px;background:#ecfdf3;color:var(--ok);margin-bottom:12px}.msg.error{background:#fef3f2;color:var(--high)}
+.ev-login_failed{color:var(--high)}
+</style></head>
+<body>
+<header><strong>Cloud IDPS Dashboard</strong><small>auto-refresh 10 s · {{ request.user.username }}</small></header>
+<main>
+{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
+
+<div class="stats">
+  <div class="stat"><b>{{ stats.events_1h }}</b><span>Events (last hour)</span></div>
+  <div class="stat"><b>{{ stats.failed_logins_1h }}</b><span>Failed logins (last hour)</span></div>
+  <div class="stat"><b>{{ stats.open_alerts }}</b><span>Open alerts</span></div>
+  <div class="stat"><b>{{ stats.blocked_now }}</b><span>IPs blocked now</span></div>
+</div>
+
+<div class="card">
+  <h2>Blocked IPs</h2>
+  <table><tr><th>IP</th><th>Reason</th><th>Blocked at</th><th>Expires</th><th></th></tr>
+  {% for b in blocks %}
+    <tr><td class="mono">{{ b.ip }}</td><td>{{ b.reason|truncatechars:90 }}</td>
+      <td>{{ b.blocked_at|date:"H:i:s" }}</td><td>{{ b.expires_at|date:"H:i:s" }}</td>
+      <td><form class="inline" method="post" action="{% url 'dashboard:unblock' %}">{% csrf_token %}
+        <input type="hidden" name="ip" value="{{ b.ip }}"><button>Unblock</button></form></td></tr>
+  {% empty %}<tr><td colspan="5" class="mute">No IP is blocked right now.</td></tr>{% endfor %}
+  </table>
+  <form method="post" action="{% url 'dashboard:block' %}" style="margin-top:12px">{% csrf_token %}
+    <input name="ip" placeholder="IP to block" required> <input name="minutes" type="number" value="15" min="1" style="width:70px"> min
+    <button class="danger">Block manually</button></form>
+  {% if past_blocks %}<p class="mute" style="margin-top:12px">Recent expired/lifted:
+    {% for b in past_blocks %}<span class="mono">{{ b.ip }}</span>{% if not b.active %} (unblocked by {{ b.unblocked_by|default:"?" }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Alerts</h2>
+  <table><tr><th>Time</th><th>Severity</th><th>Rule</th><th>IP</th><th>Reason</th><th>Hits</th><th>Status</th></tr>
+  {% for a in alerts %}
+    <tr><td>{{ a.created_at|date:"H:i:s" }}</td><td class="sev {{ a.severity }}">{{ a.severity }}</td>
+      <td class="mono">{{ a.rule }}</td><td class="mono">{{ a.source_ip }}</td>
+      <td>{{ a.reason }}</td><td>{{ a.hit_count }}</td>
+      <td><form class="inline" method="post" action="{% url 'dashboard:alert_status' a.pk %}">{% csrf_token %}
+        <select name="status" onchange="this.form.submit()">
+          {% for v, label in a.Status.choices %}<option value="{{ v }}" {% if v == a.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></form></td></tr>
+  {% empty %}<tr><td colspan="7" class="mute">No alerts yet.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Latest events</h2>
+  <table><tr><th>Time</th><th>IP</th><th>Type</th><th>Method</th><th>Path</th><th>Status</th></tr>
+  {% for e in events %}
+    <tr><td>{{ e.timestamp|date:"H:i:s" }}</td><td class="mono">{{ e.source_ip }}</td>
+      <td class="ev-{{ e.event_type }}">{{ e.event_type }}</td><td>{{ e.method }}</td>
+      <td class="mono">{{ e.path|truncatechars:60 }}</td><td>{{ e.status_code }}</td></tr>
+  {% empty %}<tr><td colspan="6" class="mute">No events yet.</td></tr>{% endfor %}
+  </table>
+</div>
+</main></body></html>
