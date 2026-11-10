@@ -1,0 +1,7 @@
+# Runtime dependencies (pinned to the versions installed and tested).
+# Django 5.2 LTS. Update deliberately and re-run the test suite.
+Django==5.2.19
+psycopg[binary]==3.3.8
+cryptography==50.0.2
+gunicorn==26.2.0
+django-environ==0.14.0
