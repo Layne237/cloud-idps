@@ -1,6 +1,7 @@
 # Environment configuration and credentials
 .env
 .env.*
+*.env
 !.env.example
 *.pem
 *.key
@@ -12,6 +13,7 @@ id_rsa
 id_ed25519
 credentials
 secrets/
+.aws/
 
 # Python
 __pycache__/
@@ -36,6 +38,7 @@ env/
 # Django/local data and generated assets
 db.sqlite3
 db.sqlite3-journal
+*.sqlite3
 staticfiles/
 media/
 

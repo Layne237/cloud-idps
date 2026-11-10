@@ -1,0 +1,36 @@
+[Unit]
+Description=Cloud IDPS (Gunicorn/Django)
+After=network.target
+# If PostgreSQL runs on this same host, uncomment:
+# After=network.target postgresql.service
+# Wants=postgresql.service
+
+[Service]
+Type=notify
+User=idps
+Group=idps
+WorkingDirectory=/srv/cloud-idps
+
+# Secrets and settings are injected from this file, never from the repo.
+# Create it as root with 0640 perms, owned by root:idps. See deployment_notes.md.
+EnvironmentFile=/etc/cloud-idps/cloud-idps.env
+
+ExecStart=/srv/cloud-idps/.venv/bin/gunicorn config.wsgi \
+    --bind 127.0.0.1:8000 \
+    --workers 3 \
+    --access-logfile - \
+    --error-logfile -
+
+Restart=on-failure
+RestartSec=3
+
+# --- Hardening -------------------------------------------------------------
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+# Allow writing only where the app legitimately needs to (logs/runtime state).
+ReadWritePaths=/srv/cloud-idps
+
+[Install]
+WantedBy=multi-user.target

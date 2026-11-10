@@ -1,0 +1,6 @@
+# Development & CI dependencies. Installs runtime deps plus the test stack.
+-r requirements.txt
+pytest==9.2.0
+pytest-django==4.14.0
+# Used only by simulate_attacks.py (manual demo/testing tool).
+requests==2.34.2
