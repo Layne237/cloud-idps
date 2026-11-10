@@ -56,3 +56,67 @@ Confirm the Django package and WSGI module, database engine and ownership,
 module interfaces, supported Python version, secret delivery mechanism,
 domain/TLS approach, and backup/availability expectations. The deployment
 guide intentionally leaves those as configuration inputs rather than guessing.
+
+> **Update (foundation merged):** several of the items above are now fixed —
+> Django 5.2 (`config` project, `config.wsgi`), Python 3.12, PostgreSQL 16, and
+> secret delivery via a systemd `EnvironmentFile`. See
+> [deployment_notes.md](../infrastructure/deployment/deployment_notes.md).
+
+## System architecture diagram
+
+```mermaid
+flowchart TB
+    subgraph Clients
+        U["Users (browser)"]
+        SIM["Traffic simulator / agents"]
+    end
+
+    U -->|HTTPS 443| NGINX
+    SIM -->|HTTPS 443| NGINX
+
+    subgraph EC2["Ubuntu 24.04 EC2 (eu-west-1)"]
+        NGINX["Nginx :80 to 443 redirect, TLS term."]
+        GUNI["Gunicorn 127.0.0.1:8000"]
+        subgraph DJ["Django apps"]
+            COLL["security_events (collector)"]
+            DET["detection engine (R1-R5)"]
+            PREV["prevention (block / rate-limit)"]
+            ALE["alerts"]
+            DASH["dashboard"]
+            CRYP["cryptography_service"]
+        end
+        NGINX -->|loopback| GUNI --> DJ
+    end
+
+    DJ --> PG[("PostgreSQL 16")]
+
+    subgraph AWS["AWS services"]
+        CW["CloudWatch (logs/metrics)"]
+        CT["CloudTrail (API audit)"]
+        S3["S3 (DB backups)"]
+    end
+
+    EC2 -. instance role .-> CW
+    EC2 -. instance role .-> S3
+    AWS_API["AWS APIs"] --> CT
+    EC2 -. API calls .-> AWS_API
+```
+
+## Event-processing flow
+
+```mermaid
+flowchart LR
+    EV["Event received"] --> VAL["Validate (schema, auth, client IP)"]
+    VAL --> STORE["Store SecurityEvent"]
+    STORE --> DET["Detect (evaluate R1-R5 over window)"]
+    DET -->|rule fires| ALERT["Raise Alert"]
+    DET -->|no match| DASHBOARD
+    ALERT --> PREVENT["Prevent (block / rate-limit if auto_prevent)"]
+    PREVENT --> RECORD["Record action + reason + expiry"]
+    RECORD --> DASHBOARD["Dashboard"]
+    ALERT --> DASHBOARD
+```
+
+The detection, prevention, alerts, and dashboard apps are **not yet
+implemented** (Member 2). The cryptography service (Member 3) secures the
+agent-to-collector link; see [cryptography-design.md](cryptography-design.md).

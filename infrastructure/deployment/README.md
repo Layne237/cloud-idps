@@ -61,28 +61,28 @@ before treating 3.12 as mandatory.
 
 ## Application deployment
 
-The `deploy.sh` template expects the application, virtual environment,
-requirements file, Django settings module, WSGI module, and systemd service to
-already be agreed and present. It installs the provided requirements, runs
-`manage.py check --deploy`, then restarts the named service. It does not pull
-code, run migrations, alter Nginx, or provision AWS. Review it and set every
-required value explicitly:
+The application layout is now fixed (see
+[deployment_notes.md](deployment_notes.md) for the full deployment contract).
+`deploy.sh` pulls the latest code, installs pinned dependencies, runs
+migrations, collects static files, runs `manage.py check --deploy`, restarts
+the `cloud-idps` service, and verifies `/health/`:
 
 ```bash
-sudo env \
-  APP_DIR=/srv/REPLACE_WITH_APP_DIR \
-  VENV_DIR=/srv/REPLACE_WITH_VENV_DIR \
-  REQUIREMENTS_FILE=REPLACE_WITH_REQUIREMENTS_PATH \
-  MANAGE_PY=REPLACE_WITH_MANAGE_PY_PATH \
-  DJANGO_SETTINGS_MODULE=REPLACE_WITH_SETTINGS_MODULE \
-  GUNICORN_SERVICE=REPLACE_WITH_SYSTEMD_SERVICE \
-  bash infrastructure/deployment/deploy.sh
+# Run as the deploy user on the EC2 host (must be able to sudo systemctl):
+bash infrastructure/deployment/deploy.sh
 ```
 
-`MANAGE_PY` and `REQUIREMENTS_FILE` may be absolute or relative to `APP_DIR`.
-The systemd service definition and its environment/secret injection are not
-provided because the application layout and runtime settings are pending
-confirmation.
+Defaults target `/srv/cloud-idps` with the `cloud-idps` systemd service; override
+with `APP_DIR`, `VENV_DIR`, `SERVICE`, or `HEALTH_URL` if your layout differs.
+The systemd unit is provided at
+[../systemd/cloud-idps.service](../systemd/cloud-idps.service); its secrets are
+injected from `/etc/cloud-idps/cloud-idps.env` (not from the repository).
+
+## Database backups
+
+[backup_db.sh](backup_db.sh) dumps PostgreSQL, compresses it, uploads it to
+`s3://__BUCKET__/backups/` using the EC2 instance role (no stored keys), and
+prunes local copies older than 7 days. Schedule it with cron or a systemd timer.
 
 ## Nginx
 
