@@ -63,10 +63,21 @@ class EndToEnd(TestCase):
         self.client.post("/login/", {"username": "bob", "password": "SuperSecret1"}, REMOTE_ADDR=ATTACKER)
         self.assertNotIn("SuperSecret1", str(list(Event.objects.values())))
 
-    @override_settings(IDPS_PREVENTION={"TRUST_X_FORWARDED_FOR": True})
-    def test_real_ip_behind_nginx(self):
+    @override_settings(IDPS_TRUSTED_PROXIES=["127.0.0.1"], IDPS_CLIENT_IP_HEADER="HTTP_X_REAL_IP")
+    def test_real_ip_behind_trusted_proxy(self):
+        # Behind Nginx (a trusted proxy) the real client IP arrives in X-Real-IP,
+        # and prevention must block on THAT, not on the proxy's own address.
         block_ip(ATTACKER, 15, "test")
-        r = self.client.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR=f"{ATTACKER}, 10.1.1.1")
+        r = self.client.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP=ATTACKER)
+        self.assertEqual(r.status_code, 403)
+
+    @override_settings(IDPS_TRUSTED_PROXIES=["127.0.0.1"], IDPS_CLIENT_IP_HEADER="HTTP_X_REAL_IP")
+    def test_spoofed_ip_from_untrusted_peer_is_ignored(self):
+        # A blocked attacker connecting directly (not via a trusted proxy) cannot
+        # dodge the block by forging someone else's IP in a forwarded header: the
+        # resolver ignores the header and uses the real TCP peer (REMOTE_ADDR).
+        block_ip(ATTACKER, 15, "test")
+        r = self.client.get("/", REMOTE_ADDR=ATTACKER, HTTP_X_REAL_IP="10.0.0.7")
         self.assertEqual(r.status_code, 403)
 
 

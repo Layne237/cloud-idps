@@ -13,21 +13,15 @@ logger = logging.getLogger("idps.prevention")
 DEFAULTS = {
     "BLOCK_MINUTES": {"high": 30, "medium": 15, "low": 5},  # block length per alert severity
     "ALLOWLIST": ["127.0.0.1/32"],   # never block these (your own admin IP!)
-    "TRUST_X_FORWARDED_FOR": False,  # True on EC2 behind Nginx
 }
+
+# Client-IP resolution is owned by Member 1 in apps.core.net. Prevention must
+# never read request headers directly (that resolver is anti-spoofing: it only
+# trusts a forwarded header when the peer is a configured trusted proxy).
 
 
 def cfg(key):
     return getattr(settings, "IDPS_PREVENTION", {}).get(key, DEFAULTS[key])
-
-
-def get_client_ip(request):
-    """Real client IP. Behind Nginx, REMOTE_ADDR is Nginx itself, so read X-Forwarded-For."""
-    if cfg("TRUST_X_FORWARDED_FOR"):
-        fwd = request.META.get("HTTP_X_FORWARDED_FOR")
-        if fwd:
-            return fwd.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "0.0.0.0")
 
 
 def is_allowlisted(ip):

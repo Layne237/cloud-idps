@@ -3,7 +3,7 @@ When Member 2's real version is ready, use theirs and delete this app.
 """
 from apps.events.models import Event
 from apps.detection.engine import evaluate_ip
-from apps.prevention.services import get_client_ip
+from apps.core.net import get_client_ip  # single source of truth for the client IP
 
 
 class EventLoggerMiddleware:

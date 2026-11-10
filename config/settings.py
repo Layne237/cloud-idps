@@ -57,7 +57,6 @@ LOCAL_APPS = [
     "apps.events",               # security event store (M2/M3)
     "apps.detection",            # detection engine + rules R1-R5 (M3)
     "apps.prevention",           # IP blocking + rate-limiting (M5)
-    "apps.alerts",               # alerting (M2, skeleton)
     "apps.dashboard",            # operator dashboard /idps/ (M5)
     "apps.demo",                 # stand-in login + event logger (replace with M2's)
     "apps.cryptography_service", # secure channel / crypto (M4, skeleton)
@@ -208,10 +207,10 @@ IDPS_PREVENTION = {
     "BLOCK_MINUTES": {"high": 30, "medium": 15, "low": 5},
     # IPs/CIDRs that are never blocked. Add your admin/home IP to avoid lockout.
     "ALLOWLIST": env.list("IDPS_PREVENTION_ALLOWLIST", default=["127.0.0.1/32"]),
-    # True on EC2 behind Nginx (Nginx must overwrite X-Forwarded-For with
-    # $remote_addr), or locally so the attack simulator's --as option works.
-    "TRUST_X_FORWARDED_FOR": env.bool("IDPS_TRUST_XFF", default=False),
 }
+# NOTE: client-IP trust is NOT configured here. It lives with Member 1 in
+# IDPS_TRUSTED_PROXIES / IDPS_CLIENT_IP_HEADER above, consumed by
+# apps.core.net.get_client_ip (the one resolver every app uses).
 
 # ---------------------------------------------------------------------------
 # Logging  (stdout; captured by systemd/journald in production)

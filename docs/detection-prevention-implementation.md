@@ -28,8 +28,7 @@ Request arrives
 pip install "django>=5,<6" requests
 python manage.py migrate
 python manage.py createsuperuser
-# Windows PowerShell:  $env:IDPS_TRUST_XFF="1"; python manage.py runserver
-IDPS_TRUST_XFF=1 python manage.py runserver
+python manage.py runserver   # 127.0.0.1 is a trusted proxy by default, so --as works
 ```
 Second terminal:
 ```bash
@@ -40,7 +39,8 @@ python simulate_attacks.py http://localhost:8000 flood      --as 10.0.0.88
 Dashboard: log in at http://localhost:8000/site-admin/ then open http://localhost:8000/idps/
 
 Why `--as`? Locally, the attacker and you are both 127.0.0.1 (allowlisted, never blocked).
-`--as` fakes a different IP via the X-Forwarded-For header. On EC2 the attacker has a real IP, so drop `--as`.
+`--as` fakes a different IP via the X-Real-IP header, which the app trusts only because the
+request's real peer (127.0.0.1) is in `IDPS_TRUSTED_PROXIES`. On EC2 the attacker has a real IP, so drop `--as`.
 
 ## Tests
 ```bash
@@ -56,6 +56,7 @@ python manage.py test        # 20 tests: rules, dedup, blocking, expiry, unblock
 6. Do NOT serve Django admin at `/admin/`: that path is a trap for the probing rule.
 
 ## On EC2 (with Member 1)
-- `IDPS_TRUST_XFF=1` and in Nginx: `proxy_set_header X-Forwarded-For $remote_addr;`
-  (`$remote_addr`, not `$proxy_add_x_forwarded_for`, otherwise attackers can fake their IP and dodge blocks).
+- The app reads the client IP from `X-Real-IP` (see `apps.core.net.get_client_ip`), trusted only
+  because Nginx's address is in `IDPS_TRUSTED_PROXIES`. In Nginx: `proxy_set_header X-Real-IP $remote_addr;`
+  and overwrite any client-supplied `X-Forwarded-For` so attackers can't fake their IP and dodge blocks.
 - Add your own public IP to `ALLOWLIST` so you can't lock yourself out.

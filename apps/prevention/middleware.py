@@ -1,7 +1,9 @@
 """Rejects requests from blocked IPs with 403. Put it FIRST in MIDDLEWARE."""
 from django.http import HttpResponseForbidden
 
-from .services import active_block, get_client_ip
+from apps.core.net import get_client_ip  # single source of truth for the client IP
+
+from .services import active_block
 
 
 class BlockIPMiddleware:

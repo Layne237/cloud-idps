@@ -4,8 +4,10 @@
     python simulate_attacks.py http://localhost:8000 bruteforce --as 10.0.0.66
     python simulate_attacks.py http://<ec2-address> all
 
---as IP  pretends to come from another IP (adds X-Forwarded-For). Only works when the
-server runs with IDPS_TRUST_XFF=1. Use it locally, where attacker and admin share 127.0.0.1.
+--as IP  pretends to come from another IP via the X-Real-IP header. The server only
+honours it when the request's real peer (REMOTE_ADDR) is in IDPS_TRUSTED_PROXIES.
+Locally that is 127.0.0.1 by default, so `--as` works out of the box; on EC2 the
+attacker has a real peer IP, so drop `--as`.
 """
 import argparse
 import requests
@@ -18,7 +20,7 @@ args = p.parse_args()
 BASE = args.base.rstrip("/")
 S = requests.Session()
 if args.fake_ip:
-    S.headers["X-Forwarded-For"] = args.fake_ip
+    S.headers["X-Real-IP"] = args.fake_ip  # trusted only behind IDPS_TRUSTED_PROXIES
 
 
 def bruteforce(n=10):
