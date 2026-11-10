@@ -1,88 +1,52 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
+# ---------------------------------------------------------------------------
+# Cloud IDPS - application deploy step (run on the EC2 host)
+# ---------------------------------------------------------------------------
+# Pulls the latest code, installs pinned dependencies, migrates, collects
+# static files, runs Django's deployment checks, restarts the service, and
+# verifies /health/. Idempotent and safe to re-run. Review before first use.
+#
+# Usage (as the deploy user, which must be able to `sudo systemctl`):
+#   bash infrastructure/deployment/deploy.sh
+# Override defaults with APP_DIR / SERVICE / HEALTH_URL if your layout differs.
+# ---------------------------------------------------------------------------
+set -euo pipefail
 
-if [[ -z "${APP_DIR:-}" ]]; then
-  echo "ERROR: APP_DIR is required; see infrastructure/deployment/README.md." >&2
-  exit 1
-fi
-if [[ -z "${VENV_DIR:-}" ]]; then
-  echo "ERROR: VENV_DIR is required; see infrastructure/deployment/README.md." >&2
-  exit 1
-fi
-if [[ -z "${REQUIREMENTS_FILE:-}" ]]; then
-  echo "ERROR: REQUIREMENTS_FILE is required; see infrastructure/deployment/README.md." >&2
-  exit 1
-fi
-if [[ -z "${MANAGE_PY:-}" ]]; then
-  echo "ERROR: MANAGE_PY is required; see infrastructure/deployment/README.md." >&2
-  exit 1
-fi
-if [[ -z "${DJANGO_SETTINGS_MODULE:-}" ]]; then
-  echo "ERROR: DJANGO_SETTINGS_MODULE is required; see infrastructure/deployment/README.md." >&2
-  exit 1
-fi
-if [[ -z "${GUNICORN_SERVICE:-}" ]]; then
-  echo "ERROR: GUNICORN_SERVICE is required; see infrastructure/deployment/README.md." >&2
-  exit 1
-fi
+APP_DIR="${APP_DIR:-/srv/cloud-idps}"
+VENV_DIR="${VENV_DIR:-${APP_DIR}/.venv}"
+SERVICE="${SERVICE:-cloud-idps}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/health/}"
 
-if [[ "${EUID}" -ne 0 ]]; then
-  echo "ERROR: run this deployment step with sudo on the EC2 host." >&2
-  exit 1
-fi
+cd "${APP_DIR}"
 
-if [[ "${APP_DIR}" != /* || ! -d "${APP_DIR}" ]]; then
-  echo "ERROR: APP_DIR must be an existing absolute application directory." >&2
-  exit 1
-fi
+echo "==> Pulling latest code (fast-forward only)"
+git pull --ff-only
 
-if [[ "${VENV_DIR}" != /* || ! -x "${VENV_DIR}/bin/python" ]]; then
-  echo "ERROR: VENV_DIR must be an absolute path to an existing Python virtual environment." >&2
-  exit 1
-fi
+echo "==> Installing pinned dependencies"
+"${VENV_DIR}/bin/pip" install -r requirements.txt
 
-resolve_app_file() {
-  local path="$1"
-  if [[ "${path}" = /* ]]; then
-    printf '%s\n' "${path}"
-  else
-    printf '%s/%s\n' "${APP_DIR}" "${path}"
-  fi
-}
+echo "==> Applying database migrations"
+"${VENV_DIR}/bin/python" manage.py migrate --noinput
 
-requirements_path="$(resolve_app_file "${REQUIREMENTS_FILE}")"
-manage_path="$(resolve_app_file "${MANAGE_PY}")"
+echo "==> Collecting static files"
+"${VENV_DIR}/bin/python" manage.py collectstatic --noinput
 
-if [[ ! -f "${requirements_path}" ]]; then
-  echo "ERROR: dependency file not found: ${requirements_path}" >&2
-  exit 1
-fi
-if [[ ! -f "${manage_path}" ]]; then
-  echo "ERROR: Django manage.py not found: ${manage_path}" >&2
-  exit 1
-fi
-if [[ ! "${GUNICORN_SERVICE}" =~ ^[A-Za-z0-9_.@:-]+(\.service)?$ ]]; then
-  echo "ERROR: GUNICORN_SERVICE contains unsupported characters." >&2
-  exit 1
-fi
+echo "==> Running Django deployment checks"
+"${VENV_DIR}/bin/python" manage.py check --deploy
 
-if ! systemctl cat "${GUNICORN_SERVICE}" >/dev/null 2>&1; then
-  echo "ERROR: systemd service does not exist: ${GUNICORN_SERVICE}" >&2
-  echo "Create and review the service definition before deploying." >&2
-  exit 1
-fi
+echo "==> Restarting ${SERVICE}"
+sudo systemctl restart "${SERVICE}"
 
-echo "Installing the explicitly selected application dependencies."
-"${VENV_DIR}/bin/python" -m pip install --requirement "${requirements_path}"
+echo "==> Verifying health endpoint: ${HEALTH_URL}"
+for attempt in 1 2 3 4 5; do
+    if curl --fail --silent --show-error --max-time 5 "${HEALTH_URL}" >/dev/null; then
+        echo "Health check passed on attempt ${attempt}."
+        echo "Deployment complete."
+        exit 0
+    fi
+    echo "Health check not ready (attempt ${attempt}); retrying in 3s..."
+    sleep 3
+done
 
-echo "Running Django deployment checks."
-(
-  cd "${APP_DIR}"
-  DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE}" \
-    "${VENV_DIR}/bin/python" "${manage_path}" check --deploy
-)
-
-echo "Restarting the existing service: ${GUNICORN_SERVICE}"
-systemctl restart "${GUNICORN_SERVICE}"
-systemctl --no-pager --full status "${GUNICORN_SERVICE}"
-echo "Deployment step complete. Migrations and code checkout are intentionally not performed."
+echo "ERROR: health check failed after restart. Check: journalctl -u ${SERVICE} -n 50" >&2
+exit 1
