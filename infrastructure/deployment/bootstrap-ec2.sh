@@ -114,8 +114,6 @@ if [[ ! -d "${APP_DIR}/.git" ]]; then
     fi
     install -d -o "${DEPLOY_USER}" -g "${APP_USER}" -m 0750 "${APP_DIR}"
     as_deploy git clone --branch "${BRANCH}" "${REPO_URL}" "${APP_DIR}"
-else
-    info "checkout present ($(as_deploy git -C "${APP_DIR}" rev-parse --abbrev-ref HEAD)@$(as_deploy git -C "${APP_DIR}" rev-parse --short HEAD))"
 fi
 # Code: deploy user owns it, app user (group) can read it, others cannot.
 # staticfiles/ is excluded: it belongs to the app user and is public via Nginx.
@@ -126,6 +124,7 @@ find "${APP_DIR}" -path "${APP_DIR}/staticfiles" -prune -o -type d -exec chmod g
 # Nginx (www-data) must traverse into staticfiles/ without listing the code.
 chmod o+x "${APP_DIR}"
 install -d -o "${APP_USER}" -g "${APP_USER}" -m 0755 "${APP_DIR}/staticfiles"
+info "checkout $(as_deploy git -C "${APP_DIR}" rev-parse --abbrev-ref HEAD)@$(as_deploy git -C "${APP_DIR}" rev-parse --short HEAD), owned by ${DEPLOY_USER}:${APP_USER}"
 
 # ---------------------------------------------------------- 4. PostgreSQL --
 log "4/9 PostgreSQL (localhost only)"
@@ -140,7 +139,7 @@ fi
 # Reuse the existing DB password if the env file already has one.
 db_pass=""
 if [[ -f "${ENV_FILE}" ]]; then
-    db_pass="$(sed -n 's#^DATABASE_URL=postgres://[^:]*:\([^@]*\)@.*#\1#p' "${ENV_FILE}")"
+    db_pass="$(sed -n -E 's#^DATABASE_URL=postgres(ql)?://[^:]*:([^@]*)@.*#\2#p' "${ENV_FILE}")"
 fi
 if [[ -z "${db_pass}" ]]; then
     db_pass="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
@@ -170,8 +169,34 @@ if [[ -n "${ADMIN_IP}" ]]; then
 fi
 if [[ "${HTTP_ONLY}" == "1" ]]; then scheme="http"; ssl_redirect="False"; else scheme="https"; ssl_redirect="True"; fi
 
+# set_kv KEY VALUE: replace the line if present, append it otherwise.
+set_kv() {
+    if grep -q "^$1=" "${ENV_FILE}"; then
+        sed -i "s|^$1=.*|$1=$2|" "${ENV_FILE}"
+    else
+        printf '%s=%s\n' "$1" "$2" >> "${ENV_FILE}"
+    fi
+}
+
 if [[ -f "${ENV_FILE}" ]]; then
-    info "exists; keeping SECRET_KEY and settings (edit with: sudoedit ${ENV_FILE})"
+    info "exists; keeping SECRET_KEY, re-applying values derived from this run's inputs"
+    grep -q '^SECRET_KEY=.\{40,\}' "${ENV_FILE}" \
+        || set_kv SECRET_KEY "$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+    set_kv DEBUG False
+    set_kv ALLOWED_HOSTS "${DOMAIN},127.0.0.1,localhost"
+    set_kv CSRF_TRUSTED_ORIGINS "${scheme}://${DOMAIN}"
+    set_kv DATABASE_URL "postgres://${DB_USER}:${db_pass}@127.0.0.1:5432/${DB_NAME}"
+    set_kv SECURE_SSL_REDIRECT "${ssl_redirect}"
+    set_kv IDPS_TRUSTED_PROXIES 127.0.0.1
+    set_kv IDPS_CLIENT_IP_HEADER HTTP_X_REAL_IP
+    set_kv IDPS_TRUST_XFF False
+    if [[ -n "${ADMIN_IP}" ]] && ! grep -q "^IDPS_PREVENTION_ALLOWLIST=.*${ADMIN_IP}/32" "${ENV_FILE}"; then
+        current="$(sed -n 's/^IDPS_PREVENTION_ALLOWLIST=//p' "${ENV_FILE}")"
+        set_kv IDPS_PREVENTION_ALLOWLIST "${current:-127.0.0.1/32},${ADMIN_IP}/32"
+        current="$(sed -n 's/^IDPS_ALLOWLIST_IPS=//p' "${ENV_FILE}")"
+        set_kv IDPS_ALLOWLIST_IPS "${current:-127.0.0.1},${ADMIN_IP}"
+        info "added ${ADMIN_IP} to the IDPS allowlist"
+    fi
 else
     secret_key="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
     umask 027
@@ -217,6 +242,11 @@ bash "${MANAGE}" check --deploy
 
 # ------------------------------------------------------ 7. systemd + logs --
 log "7/9 systemd service + log rotation"
+if ! systemctl is-active --quiet "${SERVICE}" && ss -tlnH 'sport = :8000' | grep -q .; then
+    die "port 8000 is already used by another process (an older Gunicorn service?):
+$(ss -tlnpH 'sport = :8000')
+Stop and disable it (e.g. sudo systemctl disable --now <old-service>), then re-run."
+fi
 install -m 0644 "${REPO_INFRA}/systemd/cloud-idps.service" /etc/systemd/system/cloud-idps.service
 install -m 0644 "${REPO_INFRA}/logrotate/cloud-idps" /etc/logrotate.d/cloud-idps
 systemctl daemon-reload
@@ -242,6 +272,8 @@ visudo -cf /etc/sudoers.d/cloud-idps-deploy >/dev/null
 log "8/9 Nginx and TLS for ${DOMAIN}"
 install -d -m 0755 /var/www/certbot
 rm -f /etc/nginx/sites-enabled/default
+others="$(find /etc/nginx/sites-enabled -mindepth 1 ! -name cloud-idps -printf '%f ' 2>/dev/null)"
+[[ -n "${others}" ]] && warn "other enabled Nginx sites may intercept ${DOMAIN}: ${others}(remove them from /etc/nginx/sites-enabled/ if they are old attempts)"
 render() { sed "s/__DOMAIN__/${DOMAIN}/g" "$1" > /etc/nginx/sites-available/cloud-idps; }
 cert="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
 
