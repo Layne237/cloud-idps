@@ -1,9 +1,7 @@
 [Unit]
 Description=Cloud IDPS (Gunicorn/Django)
-After=network.target
-# If PostgreSQL runs on this same host, uncomment:
-# After=network.target postgresql.service
-# Wants=postgresql.service
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
 
 [Service]
 Type=notify
@@ -12,25 +10,40 @@ Group=idps
 WorkingDirectory=/srv/cloud-idps
 
 # Secrets and settings are injected from this file, never from the repo.
-# Create it as root with 0640 perms, owned by root:idps. See deployment_notes.md.
+# Created by bootstrap-ec2.sh as root:idps 0640. See deployment_notes.md.
 EnvironmentFile=/etc/cloud-idps/cloud-idps.env
+
+# /var/log/cloud-idps is created and owned by idps through LogsDirectory.
+# Files here are shipped to CloudWatch by the agent (see infrastructure/aws/).
+LogsDirectory=cloud-idps
+StandardOutput=append:/var/log/cloud-idps/app.log
+StandardError=append:/var/log/cloud-idps/app.log
 
 ExecStart=/srv/cloud-idps/.venv/bin/gunicorn config.wsgi \
     --bind 127.0.0.1:8000 \
     --workers 3 \
-    --access-logfile - \
-    --error-logfile -
+    --timeout 30 \
+    --access-logfile /var/log/cloud-idps/gunicorn-access.log \
+    --error-logfile /var/log/cloud-idps/gunicorn-error.log
+ExecReload=/bin/kill -s HUP $MAINPID
 
 Restart=on-failure
 RestartSec=3
 
 # --- Hardening -------------------------------------------------------------
+# The app user can read its code but never modify it (code is owned by the
+# deploy user). Only the logs directory is writable.
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+PrivateDevices=true
+ProtectSystem=strict
 ProtectHome=true
-# Allow writing only where the app legitimately needs to (logs/runtime state).
-ReadWritePaths=/srv/cloud-idps
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 [Install]
 WantedBy=multi-user.target
