@@ -6,12 +6,13 @@ application events, detects suspicious patterns with a small rule set (R1-R5),
 and can automatically block or rate-limit abusive clients. Secure
 agent-to-collector communication is designed around authenticated ECDH + AES-GCM.
 
-> **Status (2026-11-10):** the shared foundation plus the detection, prevention,
-> and dashboard work are integrated and tested (27 tests). A `demo` app provides
-> a stand-in login + event logger until Member 2's real collector lands; the
-> cryptography module (Member 4) is still design-only. AWS provisioning is
-> **blocked** on account-security prerequisites. See
-> [docs/project-status.md](docs/project-status.md).
+> **Status (2026-11-30):** foundation, detection, prevention and dashboard are
+> integrated and tested (31 tests on SQLite and PostgreSQL 16). Deployment is
+> fully scripted: `infrastructure/aws/provision.sh` (AWS account resources) and
+> `infrastructure/deployment/bootstrap-ec2.sh` (server to HTTPS). Member 2's
+> real collector and Member 3's cryptography module are still outstanding. See
+> [docs/project-status.md](docs/project-status.md) and the
+> [deployment runbook](docs/deployment.md).
 
 ## Scope boundary
 
@@ -80,22 +81,23 @@ cloud-idps/
 ├── config/                 # Django project (settings, urls, wsgi, asgi)
 ├── apps/
 │   ├── core/               # health check + shared helpers (M1)
-│   ├── events/             # security Event store + admin (M2/M3)
-│   ├── detection/          # detection engine: rules, alerts, dedup (M3)
-│   ├── prevention/         # IP blocking middleware + services (M5)
-│   ├── dashboard/          # operator dashboard at /idps/ (M5)
+│   ├── events/             # security Event store + admin (M2)
+│   ├── detection/          # detection engine: rules, alerts, dedup (M2)
+│   ├── prevention/         # IP blocking middleware + services (M2)
+│   ├── dashboard/          # operator dashboard at /idps/ (M2)
 │   ├── demo/               # stand-in login + event logger (temp, → M2)
 │   ├── accounts/           # auth / users (M2, skeleton)
 │   ├── alerts/             # alerting (M2, skeleton)
-│   └── cryptography_service/  # secure channel (M4, skeleton)
+│   └── cryptography_service/  # secure channel (M3, skeleton)
 ├── tests/                  # foundation tests (health, client IP, settings)
 ├── simulate_attacks.py     # manual attack simulator (brute/flood/probe)
 ├── templates/  static/     # Django templates and static sources
 ├── infrastructure/
-│   ├── aws/                # AWS setup & operations docs
-│   ├── deployment/         # deploy.sh, backup_db.sh, setup scripts, notes
-│   ├── nginx/              # reverse-proxy config (template + example)
-│   └── systemd/            # cloud-idps.service unit
+│   ├── aws/                # provision.sh, IAM/S3 policies, CloudWatch agent
+│   ├── deployment/         # bootstrap-ec2.sh, deploy.sh, manage.sh, backup/restore, verify
+│   ├── nginx/              # HTTPS config + temporary HTTP-only config
+│   ├── logrotate/          # app log rotation
+│   └── systemd/            # cloud-idps.service, backup service + timer
 ├── docs/                   # overview, architecture, crypto, rules, status…
 ├── .github/workflows/      # CI
 ├── requirements.txt / requirements-dev.txt
@@ -125,11 +127,15 @@ an approved source address, and serve the app over HTTPS. See
 [docs/security.md](docs/security.md) and
 [infrastructure/aws/iam.md](infrastructure/aws/iam.md).
 
-## AWS cost & account safety
+## Deployment
 
-This repository does not create AWS resources. EC2, public IPv4 addresses, EBS,
-data transfer, and CloudWatch retention can incur charges. Enable root MFA, set
-an AWS Budget alert, and review current regional pricing before provisioning.
+Step-by-step: [docs/deployment.md](docs/deployment.md). AWS design and least
+privilege: [docs/aws-infrastructure.md](docs/aws-infrastructure.md). Evidence
+for the report: [docs/m1-evidence-checklist.md](docs/m1-evidence-checklist.md).
+
+`provision.sh` creates chargeable AWS resources only when you run its
+subcommands; a Budget with e-mail alerts is part of it. Stop the instance when
+idle.
 
 ## Documentation
 

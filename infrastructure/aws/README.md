@@ -1,62 +1,26 @@
-# AWS infrastructure
+# AWS infrastructure (as code)
 
-This directory documents a proposed, minimal AWS deployment. It does not
-provision resources. Confirm the AWS account, region, budget, application
-requirements, and team access before following provisioning steps.
+Run order and context: [docs/deployment.md](../../docs/deployment.md).
+Design and least privilege: [docs/aws-infrastructure.md](../../docs/aws-infrastructure.md).
 
-## Suggested MVP
+| File | Runs on | Purpose |
+|------|---------|---------|
+| `provision.sh` | Laptop / Codespace (SSO profile) | Idempotent subcommands: `budget`, `bucket`, `trail`, `role`, `logs`, `alarms`, `sg-audit`, `status`, `all` |
+| `install-cloudwatch-agent.sh` | EC2 (sudo) | Installs the agent and applies `cloudwatch/amazon-cloudwatch-agent.json` |
+| `policies/ec2-trust-policy.json` | — | Lets EC2 assume the instance role |
+| `policies/ec2-instance-policy.json` | — | Least-privilege permissions (logs, CWAgent metrics, S3 backups without delete) |
+| `policies/s3-bucket-policy.json` | — | TLS-only access; CloudTrail write access to `cloudtrail/` |
+| `policies/s3-lifecycle.json` | — | Backups expire after 30 days, trail logs after 90 |
+| `policies/budget*.json` | — | Monthly budget and its 50/80/100% + forecast alerts |
+| `cloudwatch/amazon-cloudwatch-agent.json` | — | Log files and memory/disk metrics to ship |
 
-- One Ubuntu Server 24.04 LTS EC2 instance in a VPC public subnet for the
-  internet-facing Nginx endpoint.
-- An EC2 security group allowing only HTTPS (and optionally HTTP for redirect)
-  from the internet; SSH only from an approved administrator CIDR, or use
-  Systems Manager Session Manager instead.
-- Gunicorn bound to loopback. Do not expose its port in the security group.
-- An instance profile for Systems Manager and narrowly scoped monitoring
-  access. Do not store AWS access keys on the host.
-- Keep any database private. Its engine, location, and access rules are pending
-  confirmation with the backend owner.
+Templates use `__ACCOUNT_ID__`, `__REGION__`, `__BUCKET__`, `__BUDGET_USD__`
+and `__ALERT_EMAIL__`; `provision.sh` fills them in at run time, so no account
+identifiers are committed.
 
-This single-instance design is not highly available. Add private subnets,
-load balancing, managed databases, or autoscaling only if requirements justify
-the cost and operational complexity.
+Older reference notes kept for the report: [ec2-setup.md](ec2-setup.md),
+[security-groups.md](security-groups.md), [iam.md](iam.md),
+[monitoring.md](monitoring.md).
 
-## Guides
-
-- [EC2 and VPC setup](ec2-setup.md)
-- [Security groups](security-groups.md)
-- [IAM instance roles](iam.md)
-- [CloudWatch and CloudTrail](monitoring.md)
-
-## AWS CLI profile
-
-Prefer IAM Identity Center (SSO) for human administration:
-
-```bash
-aws configure sso --profile cloud-idps
-aws sso login --profile cloud-idps
-aws sts get-caller-identity --profile cloud-idps
-```
-
-Run these commands in the **Codespace terminal** only after your organization
-has provided an approved SSO start URL, SSO region, and permission set. Select
-the project AWS region separately; the SSO region and resource region may
-differ.
-
-```bash
-export AWS_PROFILE=cloud-idps
-export AWS_REGION=REPLACE_WITH_APPROVED_REGION
-aws configure set region "$AWS_REGION" --profile "$AWS_PROFILE"
-aws configure get region --profile "$AWS_PROFILE"
-```
-
-Do not paste credentials into chat or commit AWS config files. If SSO is not
-available, ask the account administrator for the approved short-term
-credential approach; do not create long-lived access keys as a workaround.
-
-## Costs and cleanup
-
-EC2 runtime, EBS, public IPv4 addresses, data transfer, CloudWatch logs/metrics,
-CloudTrail storage/data events, and NAT gateways can incur charges. Create an
-AWS Budget alert before provisioning; alerts are not hard spending limits.
-Delete test resources only after confirming ownership and retention needs.
+Never paste credentials, account IDs or instance IPs into tracked files or
+GitHub issues.
