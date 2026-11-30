@@ -157,6 +157,8 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
+    # Admin sessions expire after a working day instead of Django's 2 weeks.
+    SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=8 * 3600)
 
 # ---------------------------------------------------------------------------
 # IDPS configuration  (consumed by the detection engine - Member 2)

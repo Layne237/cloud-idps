@@ -6,31 +6,85 @@ on:
 
 jobs:
   test:
+    name: Tests (SQLite)
     runs-on: ubuntu-latest
     env:
       # CI-only, non-secret values. Never use these outside CI.
       DEBUG: "True"
       SECRET_KEY: "ci-only-not-secret"
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
-
       - name: Django system check
         run: python manage.py check
-
       - name: Check for missing migrations
         run: python manage.py makemigrations --check --dry-run
-
       - name: Run tests
         run: pytest -q
+
+  test-postgres:
+    name: Tests (PostgreSQL 16, as on EC2)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: idps
+          POSTGRES_PASSWORD: ci-only-not-secret
+          POSTGRES_DB: cloud_idps
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U idps" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DEBUG: "True"
+      SECRET_KEY: "ci-only-not-secret"
+      DATABASE_URL: "postgres://idps:ci-only-not-secret@127.0.0.1:5432/cloud_idps"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -r requirements-dev.txt
+      - name: Migrate on PostgreSQL
+        run: python manage.py migrate --noinput
+      - name: Run tests on PostgreSQL
+        run: pytest -q
+
+  deploy-check:
+    name: Production settings + infra lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -r requirements.txt
+      - name: Django check --deploy with DEBUG=False
+        env:
+          DEBUG: "False"
+          SECRET_KEY: "ci-${{ github.run_id }}-${{ github.run_attempt }}-not-a-real-secret-0123456789abcdef"
+          ALLOWED_HOSTS: "idps.example.org"
+          CSRF_TRUSTED_ORIGINS: "https://idps.example.org"
+          SECURE_HSTS_SECONDS: "2592000"
+        run: python manage.py check --deploy --fail-level WARNING
+      - name: ShellCheck deployment scripts
+        run: shellcheck -S warning infrastructure/deployment/*.sh infrastructure/aws/*.sh
+      - name: Validate AWS JSON policies and agent config
+        run: |
+          for f in infrastructure/aws/policies/*.json infrastructure/aws/cloudwatch/*.json; do
+            python -m json.tool "$f" > /dev/null && echo "valid: $f"
+          done
+      - name: No secrets committed
+        run: |
+          ! git ls-files | grep -E '(^|/)\.env$|\.pem$|\.key$|id_ed25519|id_rsa'
+          ! git grep -nE 'AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----' -- ':!*.md'
