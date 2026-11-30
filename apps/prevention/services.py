@@ -6,6 +6,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from apps.core.net import get_client_ip as core_client_ip
+
 from .models import BlockedIP
 
 logger = logging.getLogger("idps.prevention")
@@ -22,12 +24,21 @@ def cfg(key):
 
 
 def get_client_ip(request):
-    """Real client IP. Behind Nginx, REMOTE_ADDR is Nginx itself, so read X-Forwarded-For."""
+    """Real client IP, using the project's single trusted-proxy rule.
+
+    Behind Nginx, REMOTE_ADDR is always 127.0.0.1 (Nginx itself). If we used it,
+    every visitor would share one IP that is also allowlisted, so nothing could
+    ever be blocked on EC2. ``apps.core.net.get_client_ip`` reads the X-Real-IP
+    header that Nginx overwrites, but only when the TCP peer is a trusted proxy.
+
+    TRUST_X_FORWARDED_FOR is kept only for local demos (``simulate_attacks.py
+    --as``) where attacker and admin share 127.0.0.1. Leave it off on EC2.
+    """
     if cfg("TRUST_X_FORWARDED_FOR"):
         fwd = request.META.get("HTTP_X_FORWARDED_FOR")
         if fwd:
             return fwd.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "0.0.0.0")
+    return core_client_ip(request) or "0.0.0.0"
 
 
 def is_allowlisted(ip):
