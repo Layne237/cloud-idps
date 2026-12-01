@@ -52,6 +52,7 @@ RETENTION_DAYS=14
 ok()   { printf '  \033[32m[ok]\033[0m %s\n' "$*"; }
 add()  { printf '  \033[36m[+]\033[0m  %s\n' "$*"; }
 bad()  { printf '  \033[31m[!!]\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m[??]\033[0m %s\n' "$*"; }
 need() { for v in "$@"; do [[ -n "${!v:-}" ]] || { echo "ERROR: set $v" >&2; exit 1; }; done; }
 hdr()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
@@ -228,7 +229,7 @@ do_sg_audit() {
     need INSTANCE_ID
     sgs="$(aws ec2 describe-instances --instance-ids "${INSTANCE_ID}" \
         --query 'Reservations[0].Instances[0].SecurityGroups[].GroupId' --output text)"
-    problems=0
+    problems=0; warnings=0; have80=0; have443=0
     for sg in ${sgs}; do
         echo "  ${sg}:"
         while read -r proto from to cidr; do
@@ -237,22 +238,35 @@ do_sg_audit() {
             [[ "${proto}" == "-1" ]] && port="ALL"
             line="${proto}/${port} from ${cidr}"
             world=0; [[ "${cidr}" == "0.0.0.0/0" || "${cidr}" == "::/0" ]] && world=1
-            if [[ "${port}" == "80" || "${port}" == "443" ]]; then
+            if [[ "${proto}" == "tcp" && ( "${port}" == "80" || "${port}" == "443" ) ]]; then
                 ok "${line}"
-            elif [[ "${port}" == "22" && ${world} -eq 0 ]]; then
-                if [[ -n "${ADMIN_IP:-}" && "${cidr}" != "${ADMIN_IP}/32" ]]; then
-                    bad "${line}  (SSH not from ADMIN_IP ${ADMIN_IP}/32 - stale IP?)"; problems=$((problems+1))
+                if [[ "${cidr}" == "0.0.0.0/0" && "${port}" == "80" ]]; then have80=1; fi
+                if [[ "${cidr}" == "0.0.0.0/0" && "${port}" == "443" ]]; then have443=1; fi
+            elif [[ "${proto}" == "tcp" && "${port}" == "22" ]]; then
+                if [[ ${world} -eq 1 ]]; then
+                    bad "${line}  (FAIL: SSH open to the world)"; problems=$((problems+1))
+                elif [[ -n "${ADMIN_IP:-}" && "${cidr}" != "${ADMIN_IP}/32" ]]; then
+                    warn "${line}  (SSH not from ADMIN_IP ${ADMIN_IP}/32 - stale IP?)"; warnings=$((warnings+1))
                 else
                     ok "${line}"
                 fi
             else
-                bad "${line}  (should not be open)"; problems=$((problems+1))
+                bad "${line}  (FAIL: should not be open)"; problems=$((problems+1))
             fi
         done < <(aws ec2 describe-security-groups --group-ids "${sg}" --output text --query \
             'SecurityGroups[0].IpPermissions[].[IpProtocol, FromPort, ToPort, join(`,`, [IpRanges[].CidrIp, Ipv6Ranges[].CidrIpv6][])]' \
             | awk '{n=split($4,c,","); for(i=1;i<=n;i++) print $1, $2, $3, c[i]}')
     done
-    [[ ${problems} -eq 0 ]] && ok "only 80/443 public; SSH restricted" || bad "${problems} rule(s) to fix"
+    # Required: the site and Let's Encrypt (HTTP-01 on port 80) must be reachable.
+    [[ ${have80}  -eq 1 ]] || { bad "tcp/80 from 0.0.0.0/0 missing  (FAIL: required for HTTP->HTTPS and Let's Encrypt)"; problems=$((problems+1)); }
+    [[ ${have443} -eq 1 ]] || { bad "tcp/443 from 0.0.0.0/0 missing  (FAIL: required for HTTPS)"; problems=$((problems+1)); }
+    if [[ ${problems} -eq 0 ]]; then
+        note=""; [[ ${warnings} -gt 0 ]] && note=" (${warnings} warning(s))"
+        ok "80/443 public, nothing else open, SSH restricted${note}"
+    else
+        bad "${problems} rule(s) to fix, ${warnings} warning(s)"
+        return 1
+    fi
 }
 
 # ------------------------------------------------------------------ status --
