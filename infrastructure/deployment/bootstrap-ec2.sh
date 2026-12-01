@@ -79,11 +79,12 @@ cd /   # avoid "could not change directory" noise when switching users
 
 # ----------------------------------------------------------- 1. packages --
 log "1/9 System packages"
-# Small instances (t3.micro: ~1 GB) can OOM during apt upgrade, pip install
-# or with PostgreSQL + Gunicorn + CloudWatch agent running together.
+# Small instances (t3.micro ~950 MB, t3.small ~1905 MB usable) can OOM during
+# apt upgrade, pip install or with PostgreSQL + Gunicorn + CloudWatch agent
+# running together. 2048 MB covers both; "2 GiB" instances report < 2048.
 mem_mb="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
 active_swap="$(swapon --noheadings --show=NAME,SIZE | tr '\n' ' ' | sed 's/ *$//')"
-if [[ "${mem_mb}" -lt 1900 && -z "${active_swap}" ]]; then
+if [[ "${mem_mb}" -lt 2048 && -z "${active_swap}" ]]; then
     if [[ ! -f /swapfile ]]; then
         fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
     fi
@@ -93,7 +94,7 @@ if [[ "${mem_mb}" -lt 1900 && -z "${active_swap}" ]]; then
 elif [[ -n "${active_swap}" ]]; then
     info "RAM ${mem_mb} MB, swap already active: ${active_swap}"
 else
-    info "RAM ${mem_mb} MB (>= 1900 MB), no swap needed"
+    info "RAM ${mem_mb} MB (>= 2048 MB), no swap needed"
 fi
 if [[ -f /swapfile ]]; then
     grep -q '^/swapfile[[:space:]]' /etc/fstab || { echo '/swapfile none swap sw 0 0' >> /etc/fstab; info "added /swapfile to /etc/fstab"; }
