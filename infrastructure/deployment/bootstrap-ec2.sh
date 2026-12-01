@@ -79,6 +79,30 @@ cd /   # avoid "could not change directory" noise when switching users
 
 # ----------------------------------------------------------- 1. packages --
 log "1/9 System packages"
+# Small instances (t3.micro: ~1 GB) can OOM during apt upgrade, pip install
+# or with PostgreSQL + Gunicorn + CloudWatch agent running together.
+mem_mb="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
+active_swap="$(swapon --noheadings --show=NAME,SIZE | tr '\n' ' ' | sed 's/ *$//')"
+if [[ "${mem_mb}" -lt 1900 && -z "${active_swap}" ]]; then
+    if [[ ! -f /swapfile ]]; then
+        fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+    fi
+    chmod 600 /swapfile
+    swapon /swapfile 2>/dev/null || { mkswap /swapfile >/dev/null; swapon /swapfile; }
+    info "RAM ${mem_mb} MB and no swap: enabled 2 GB /swapfile"
+elif [[ -n "${active_swap}" ]]; then
+    info "RAM ${mem_mb} MB, swap already active: ${active_swap}"
+else
+    info "RAM ${mem_mb} MB (>= 1900 MB), no swap needed"
+fi
+if [[ -f /swapfile ]]; then
+    grep -q '^/swapfile[[:space:]]' /etc/fstab || { echo '/swapfile none swap sw 0 0' >> /etc/fstab; info "added /swapfile to /etc/fstab"; }
+    if [[ "$(cat /etc/sysctl.d/99-cloud-idps.conf 2>/dev/null)" != "vm.swappiness=10" ]]; then
+        echo 'vm.swappiness=10' > /etc/sysctl.d/99-cloud-idps.conf
+        sysctl -q -p /etc/sysctl.d/99-cloud-idps.conf
+        info "vm.swappiness=10 (/etc/sysctl.d/99-cloud-idps.conf)"
+    fi
+fi
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 apt-get update -qq
 if [[ "${SKIP_UPGRADE}" != "1" ]]; then
