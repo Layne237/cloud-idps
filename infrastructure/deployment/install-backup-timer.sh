@@ -10,12 +10,22 @@ set -Eeuo pipefail
 [[ ${EUID} -eq 0 ]] || { echo "ERROR: run with sudo." >&2; exit 1; }
 [[ -n "${BACKUP_BUCKET:-}" ]] || { echo "ERROR: set BACKUP_BUCKET." >&2; exit 1; }
 REPO_DIR="${REPO_DIR:-/srv/cloud-idps}"
+imds_region() {  # region of this EC2 instance via IMDSv2 (token required)
+    local t
+    t="$(curl -fsS -m 2 -X PUT http://169.254.169.254/latest/api/token \
+        -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null)" || return 1
+    curl -fsS -m 2 -H "X-aws-ec2-metadata-token: ${t}" \
+        http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null
+}
+AWS_REGION="${AWS_REGION:-$(imds_region || true)}"
+[[ -n "${AWS_REGION}" ]] || { echo "ERROR: AWS_REGION not set and not readable from instance metadata (IMDSv2)." >&2; exit 1; }
+echo "==> Region ${AWS_REGION}"
 
 # Keep /etc/cloud-idps as root:idps (the app reads cloud-idps.env from it).
 [[ -d /etc/cloud-idps ]] || install -d -o root -g root -m 0750 /etc/cloud-idps
 umask 077
 printf 'BACKUP_BUCKET=%s\nAWS_REGION=%s\nDB_NAME=cloud_idps\n' \
-    "${BACKUP_BUCKET}" "${AWS_REGION:-eu-west-1}" > /etc/cloud-idps/backup.env
+    "${BACKUP_BUCKET}" "${AWS_REGION}" > /etc/cloud-idps/backup.env
 umask 022
 chmod 0755 "${REPO_DIR}/infrastructure/deployment/backup_db.sh" \
            "${REPO_DIR}/infrastructure/deployment/restore_db.sh"

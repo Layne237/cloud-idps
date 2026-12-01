@@ -21,7 +21,8 @@
 #   sg-audit  Read-only check of the instance's security groups
 #   status    Read-only summary of all of the above
 #
-# Variables: AWS_PROFILE, AWS_REGION (default eu-west-1), INSTANCE_ID, BUCKET,
+# Variables: AWS_PROFILE, AWS_REGION (else the profile's region; required),
+#            INSTANCE_ID, BUCKET,
 #            ALERT_EMAIL, BUDGET_USD (default 10), ADMIN_IP (for sg-audit)
 # Nothing here prints or stores credentials. Alarms/metrics may cost a few
 # cents per month; see docs/aws-infrastructure.md for the cost note.
@@ -30,7 +31,14 @@ set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 POL="${HERE}/policies"
-export AWS_REGION="${AWS_REGION:-eu-west-1}"
+command -v aws >/dev/null || { echo "ERROR: AWS CLI v2 not found" >&2; exit 1; }
+# No silent default: resources must land in the region the instance lives in.
+AWS_REGION="${AWS_REGION:-$(aws configure get region 2>/dev/null || true)}"
+[[ -n "${AWS_REGION}" ]] || {
+    echo "ERROR: no region. Set AWS_REGION (e.g. export AWS_REGION=eu-west-1) or a region in the AWS profile." >&2
+    exit 1
+}
+export AWS_REGION
 export AWS_DEFAULT_REGION="${AWS_REGION}"
 export AWS_PAGER=""
 BUDGET_USD="${BUDGET_USD:-10}"
@@ -47,7 +55,6 @@ bad()  { printf '  \033[31m[!!]\033[0m %s\n' "$*"; }
 need() { for v in "$@"; do [[ -n "${!v:-}" ]] || { echo "ERROR: set $v" >&2; exit 1; }; done; }
 hdr()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
-command -v aws >/dev/null || { echo "ERROR: AWS CLI v2 not found" >&2; exit 1; }
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)" \
     || { echo "ERROR: not signed in. Run: aws sso login --profile \$AWS_PROFILE" >&2; exit 1; }
 
@@ -81,8 +88,13 @@ do_bucket() {
     if aws s3api head-bucket --bucket "${BUCKET}" >/dev/null 2>&1; then
         ok "bucket exists"
     else
-        aws s3api create-bucket --bucket "${BUCKET}" \
-            --create-bucket-configuration "LocationConstraint=${AWS_REGION}" >/dev/null
+        if [[ "${AWS_REGION}" == "us-east-1" ]]; then
+            # us-east-1 rejects an explicit LocationConstraint
+            aws s3api create-bucket --bucket "${BUCKET}" >/dev/null
+        else
+            aws s3api create-bucket --bucket "${BUCKET}" \
+                --create-bucket-configuration "LocationConstraint=${AWS_REGION}" >/dev/null
+        fi
         add "bucket created in ${AWS_REGION}"
     fi
     aws s3api put-public-access-block --bucket "${BUCKET}" --public-access-block-configuration \

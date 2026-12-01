@@ -26,8 +26,14 @@ DB_NAME="${DB_NAME:-cloud_idps}"
 DB_OWNER="${DB_OWNER:-idps}"
 SCRATCH_DB="${DB_NAME}_restore_test"
 SERVICE="${SERVICE:-cloud-idps}"
-AWS_REGION="${AWS_REGION:-eu-west-1}"
 AWS_BIN="${AWS_BIN:-$(command -v aws || echo /snap/bin/aws)}"
+imds_region() {  # region of this EC2 instance via IMDSv2 (token required)
+    local t
+    t="$(curl -fsS -m 2 -X PUT http://169.254.169.254/latest/api/token \
+        -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null)" || return 1
+    curl -fsS -m 2 -H "X-aws-ec2-metadata-token: ${t}" \
+        http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null
+}
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 chmod 0755 "${WORK}"   # postgres must read the dump file
@@ -44,6 +50,8 @@ if [[ -n "${SOURCE}" && -f "${SOURCE}" ]]; then
     label="${SOURCE}"
 else
     [[ -n "${BUCKET}" ]] || { echo "ERROR: BACKUP_BUCKET not set and no local file given." >&2; exit 1; }
+    AWS_REGION="${AWS_REGION:-$(imds_region || true)}"
+    [[ -n "${AWS_REGION}" ]] || { echo "ERROR: AWS_REGION not set and not readable from instance metadata (IMDSv2)." >&2; exit 1; }
     key="${SOURCE}"
     if [[ -z "${key}" ]]; then
         key="$("${AWS_BIN}" s3api list-objects-v2 --bucket "${BUCKET}" --prefix backups/ \
