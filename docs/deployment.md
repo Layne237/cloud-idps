@@ -18,7 +18,7 @@ Where each command runs:
 export AWS_PROFILE=cloud-idps AWS_REGION=eu-west-1
 export INSTANCE_ID=i-xxxxxxxxxxxxxxxxx          # EC2 > Instances
 export BUCKET=cloud-idps-<your-suffix>          # globally unique, lowercase
-export ALERT_EMAIL=martinsong564@gmail.com
+export ALERT_EMAIL=you@example.com
 export ADMIN_IP=$(curl -s https://checkip.amazonaws.com)   # your current public IP
 export DOMAIN=<name>.duckdns.org                # see step 2
 ```
@@ -89,7 +89,7 @@ here: the service sandbox cannot read home directories.
 ## 4. Bootstrap the server (EC2)
 
 ```bash
-sudo DOMAIN=cloud-idps.duckdns.org CERTBOT_EMAIL=martinsong564@gmail.com \
+sudo DOMAIN=cloud-idps.duckdns.org CERTBOT_EMAIL=you@example.com \
      ADMIN_IP=<your public IP> \
      bash /srv/cloud-idps/infrastructure/deployment/bootstrap-ec2.sh
 ```
