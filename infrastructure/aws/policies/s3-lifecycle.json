@@ -1,0 +1,19 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-db-backups",
+      "Filter": { "Prefix": "backups/" },
+      "Status": "Enabled",
+      "Expiration": { "Days": 30 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    },
+    {
+      "ID": "expire-cloudtrail-logs",
+      "Filter": { "Prefix": "cloudtrail/" },
+      "Status": "Enabled",
+      "Expiration": { "Days": 90 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 }
+    }
+  ]
+}

@@ -39,6 +39,8 @@ def test_secure_flags_enabled_when_debug_false(monkeypatch):
     assert settings.X_FRAME_OPTIONS == "DENY"
     assert settings.SECURE_HSTS_SECONDS == 3600
     assert settings.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
+    # Loopback health checks must not be redirected to HTTPS.
+    assert settings.SECURE_REDIRECT_EXEMPT == [r"^health/$"]
 
 
 def test_dev_defaults_when_debug_true(monkeypatch):

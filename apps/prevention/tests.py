@@ -63,8 +63,28 @@ class EndToEnd(TestCase):
         self.client.post("/login/", {"username": "bob", "password": "SuperSecret1"}, REMOTE_ADDR=ATTACKER)
         self.assertNotIn("SuperSecret1", str(list(Event.objects.values())))
 
+    @override_settings(IDPS_TRUSTED_PROXIES=["127.0.0.1"], IDPS_CLIENT_IP_HEADER="HTTP_X_REAL_IP")
+    def test_blocked_ip_seen_through_nginx_x_real_ip(self):
+        # Production path: Nginx (127.0.0.1) sets X-Real-IP; IDPS_TRUST_XFF stays off.
+        block_ip(ATTACKER, 15, "test")
+        r = self.client.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP=ATTACKER)
+        self.assertEqual(r.status_code, 403)
+
+    @override_settings(IDPS_TRUSTED_PROXIES=["127.0.0.1"], IDPS_CLIENT_IP_HEADER="HTTP_X_REAL_IP")
+    def test_events_record_real_ip_behind_nginx(self):
+        self.client.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="198.51.100.7")
+        self.assertTrue(Event.objects.filter(source_ip="198.51.100.7").exists())
+        self.assertFalse(Event.objects.filter(source_ip="127.0.0.1").exists())
+
+    @override_settings(IDPS_TRUSTED_PROXIES=["127.0.0.1"], IDPS_CLIENT_IP_HEADER="HTTP_X_REAL_IP")
+    def test_x_real_ip_ignored_from_untrusted_peer(self):
+        # A direct client cannot forge X-Real-IP to dodge its own block.
+        block_ip(ATTACKER, 15, "test")
+        r = self.client.get("/", REMOTE_ADDR=ATTACKER, HTTP_X_REAL_IP="198.51.100.7")
+        self.assertEqual(r.status_code, 403)
+
     @override_settings(IDPS_PREVENTION={"TRUST_X_FORWARDED_FOR": True})
-    def test_real_ip_behind_nginx(self):
+    def test_local_demo_xff_mode(self):
         block_ip(ATTACKER, 15, "test")
         r = self.client.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR=f"{ATTACKER}, 10.1.1.1")
         self.assertEqual(r.status_code, 403)

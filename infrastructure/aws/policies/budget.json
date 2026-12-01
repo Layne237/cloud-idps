@@ -1,0 +1,6 @@
+{
+  "BudgetName": "cloud-idps-monthly",
+  "BudgetLimit": { "Amount": "__BUDGET_USD__", "Unit": "USD" },
+  "BudgetType": "COST",
+  "TimeUnit": "MONTHLY"
+}

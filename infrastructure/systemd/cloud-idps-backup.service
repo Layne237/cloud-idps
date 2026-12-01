@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloud IDPS - PostgreSQL backup to S3
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# /snap/bin holds the AWS CLI; systemd's default PATH does not include it.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+EnvironmentFile=/etc/cloud-idps/backup.env
+ExecStart=/srv/cloud-idps/infrastructure/deployment/backup_db.sh
+StandardOutput=append:/var/log/cloud-idps/backup.log
+StandardError=append:/var/log/cloud-idps/backup.log
+Nice=10

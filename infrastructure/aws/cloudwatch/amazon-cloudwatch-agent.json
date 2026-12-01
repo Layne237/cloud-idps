@@ -1,0 +1,68 @@
+{
+  "agent": {
+    "metrics_collection_interval": 60,
+    "run_as_user": "cwagent"
+  },
+  "metrics": {
+    "namespace": "CWAgent",
+    "append_dimensions": { "InstanceId": "${aws:InstanceId}" },
+    "metrics_collected": {
+      "mem": { "measurement": ["mem_used_percent"] },
+      "disk": {
+        "measurement": ["used_percent"],
+        "resources": ["/"],
+        "drop_device": true
+      }
+    }
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/cloud-idps/app.log",
+            "log_group_name": "/cloud-idps/app",
+            "log_stream_name": "{instance_id}/app",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/cloud-idps/gunicorn-access.log",
+            "log_group_name": "/cloud-idps/app",
+            "log_stream_name": "{instance_id}/gunicorn-access",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/cloud-idps/gunicorn-error.log",
+            "log_group_name": "/cloud-idps/app",
+            "log_stream_name": "{instance_id}/gunicorn-error",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/nginx/cloud-idps.access.log",
+            "log_group_name": "/cloud-idps/nginx",
+            "log_stream_name": "{instance_id}/access",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/nginx/cloud-idps.error.log",
+            "log_group_name": "/cloud-idps/nginx",
+            "log_stream_name": "{instance_id}/error",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/auth.log",
+            "log_group_name": "/cloud-idps/system",
+            "log_stream_name": "{instance_id}/auth",
+            "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/cloud-idps/backup.log",
+            "log_group_name": "/cloud-idps/system",
+            "log_stream_name": "{instance_id}/backup",
+            "timezone": "UTC"
+          }
+        ]
+      }
+    }
+  }
+}
